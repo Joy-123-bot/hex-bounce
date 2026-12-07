@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蜂窝弹球推理 · 可玩原型</title>
+<style>
+  :root{--bg:#faf9f6;--card:#fff;--line:#e3e1da;--ink:#2c2c2a;--mut:#6b6a65;--brand:#534ab7;--warn:#993c1d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px}
+  h1{font-size:20px;font-weight:500;margin:0 0 4px}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:18px}
+  .cols{display:grid;grid-template-columns:1fr 340px;gap:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:14px;font-weight:500;margin:0 0 10px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  button{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:var(--brand)}
+  button.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  select{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  #board{width:100%;height:auto;display:block;background:#fff;border-radius:8px}
+  .tile{fill:#f2f0ea;stroke:#c9c7bf;stroke-width:1;cursor:default}
+  .tile.pick{cursor:pointer}
+  .tile.pick:hover{fill:#e8e4f7;stroke:var(--brand)}
+  .tile.hole{fill:#3a3936}
+  .crack{stroke:#a8885a;stroke-width:1.1;fill:none;pointer-events:none}
+  .coord{font-size:9px;fill:#a5a39c;text-anchor:middle;pointer-events:none}
+  .ball{stroke:#fff;stroke-width:2}
+  .blabel{font-size:11px;font-weight:500;fill:#fff;text-anchor:middle;pointer-events:none}
+  .spd{font-size:9px;fill:#fff;text-anchor:middle;pointer-events:none}
+  .arrow{stroke-width:2;fill:none;opacity:.8}
+  .mark{font-size:16px;fill:var(--warn);text-anchor:middle;pointer-events:none}
+  .tag{display:inline-block;padding:1px 7px;border-radius:6px;font-size:12px;margin-right:6px;color:#fff}
+  .row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:none}
+  .row .nm{width:56px}
+  .row select{width:58px}
+  .posbtn{min-width:96px;text-align:left}
+  .note{background:#fdf6f1;border:1px solid #f0d9c8;border-radius:8px;padding:10px;color:var(--warn);font-size:12px;white-space:pre-line}
+  .log{height:150px;overflow:auto;background:#fbfaf8;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;color:var(--mut)}
+  .log div{padding:1px 0}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+  .ok{color:#0f6e56}.bad{color:#a32d2d}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>蜂窝弹球推理 · 可玩原型</h1>
+  <div class="sub">观察 4 颗糖球的起点、方向与速度，在脑中推演，提交掉落顺序与位置，再逐步回放验证。</div>
+
+  <div class="toolbar">
+    <span>关卡</span>
+    <select id="levelSel"></select>
+    <button id="resetBtn">重置本关</button>
+    <button id="answerBtn" class="primary">进入作答</button>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <div class="toolbar" style="justify-content:space-between">
+        <div>
+          <span id="phase">阶段：观察</span>
+          <span id="roundInfo" style="color:var(--mut);margin-left:12px"></span>
+        </div>
+        <div>
+          <button id="replayBtn" disabled>开始回放</button>
+          <button id="nextBtn" disabled>下一回合</button>
+          <button id="playBtn" disabled>自动播放</button>
+          <button id="submitBtn" disabled>提交答案</button>
+        </div>
+      </div>
+      <svg id="board" viewBox="-235 -215 470 430"></svg>
+      <div id="legend" style="font-size:12px;color:var(--mut);margin-top:8px"></div>
+    </div>
+
+    <div>
+      <div class="card" style="margin-bottom:14px">
+        <h2>规则速查</h2>
+        <div style="font-size:12px;line-height:1.8">
+          速度：蓝/绿每跳 <b>1 格</b>；红 <b>空一格跳(2格)</b>；黄 <b>空两格跳(3格)</b>。<br>
+          每回合各球走完自身速度格数；<b>撞墙改向后继续走完剩余步数</b>（不消耗步数）。<br>
+          <b>球-球相撞</b>：两球交换入射方向（三条示例等价于此规则）。<br>
+          <b>三面墙(EF/ED/CD)</b>：从BC或AF飞来→从AB弹开；从AB飞来→蓝红走蓝路径(从AF)、绿黄走橙路径(从BC)。<br>
+          <b>两面墙(EF/ED)</b>：从AF/CD飞来不撞；从BC飞来→从AB弹开(紫)；从AB飞来→从BC弹开(绿)。<br>
+          <b>只有落点才撞击</b>：红空过的 1 格、黄空过的 2 格不产生裂缝。<br>
+          落点格裂痕+1，累计 <b>4 次碎裂成洞</b>；后续球落到洞上即出局（飞过洞不出局）。<br>
+          <b>回合末判落点</b>：回合结束后同格两球交换方向，中途交叉不算相撞。
+        </div>
+        <div class="note" id="wallNote"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h2>你的答案</h2>
+        <div id="answerForm"></div>
+        <div style="font-size:12px;color:var(--mut);margin-top:8px">顺序：1 = 最先掉落。位置：点“选格”后在棋盘上点格子；作答模式下格子会显示坐标。</div>
+      </div>
+
+      <div class="card">
+        <h2>推演日志</h2>
+        <div id="log" class="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="resultCard" style="margin-top:16px;display:none">
+    <h2>判定结果</h2>
+    <div id="result"></div>
+  </div>
+</div>
+
+<script>
+// ===== 引擎常量 =====
+const DIRS=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const DNAME=['东','东北','西北','西','西南','东南'];
+// ===== 撞墙规则 v3（用户 2026-12-05 重整版）=====
+// 顶点 ABCDEF 顺时针，A 在下方。方向 0东 1东北 2西北 3西 4西南 5东南
+// 从X飞来(入射方向): AB=1 BC=0 CD=5 DE=4 EF=3 FA=2
+// 从X弹开(出射方向): AB=4 BC=3 CD=2 DE=1 EF=0 FA=5
+const INBOUND_EDGE=['BC','AB','FA','EF','DE','CD'];
+const N=4, MAX_ROUND=60, HITS=4;
+// 球速：蓝1 绿1 红2(空一格跳) 黄3(空两格跳)
+const SPEED={'蓝':1,'绿':1,'红':2,'黄':3};
+// 暴露在外的边（沿该方向走会出界）
+function exposedDirs(q,r){
+  const out=[];for(let d=0;d<6;d++){const [dq,dr]=DIRS[d];if(!inBoard(q+dq,r+dr))out.push(d);}return out;
+}
+// 三墙模板(暴露 {d,d+1,d+2}，原例EF/ED/CD)：BC飞来→AB弹开；AF飞来→AB弹开；
+//   AB飞来→蓝红走AF(蓝路径)，绿黄走BC(橙路径)
+// 两墙模板(暴露 {d,d+1}，原例EF/ED)：BC飞来→AB弹开(紫)；AB飞来→BC弹开(绿)
+function wallNext(ballId,dir,exposed){
+  let d=null;
+  if(exposed.length===3){for(const e of exposed){if(exposed.includes((e+1)%6)&&exposed.includes((e+2)%6)&&!exposed.includes((e+5)%6)){d=e;break;}}}
+  else if(exposed.length===2){for(const e of exposed){if(exposed.includes((e+1)%6)&&!exposed.includes((e+5)%6)){d=e;break;}}}
+  if(d!==null){
+    const rel=(dir-d+6)%6,out=k=>(d+k)%6;
+    if(exposed.length===3){
+      if(rel===0)return{to:out(4),path:'粉/从AB'};
+      if(rel===2)return{to:out(4),path:'黄/从AB'};
+      if(rel===1)return(ballId===0||ballId===1)?{to:out(5),path:'蓝/从AF'}:{to:out(3),path:'橙/从BC'};
+    }else{
+      if(rel===0)return{to:out(4),path:'紫/从AB'};
+      if(rel===1)return{to:out(3),path:'绿/从BC'};
+    }
+  }
+  // 未定义的边界形态（单边/四边）：默认转 60°，不镜像
+  return{to:(dir+1)%6,path:'默认60°'};
+}
+const COLORS=[{n:'蓝',c:'#378add'},{n:'红',c:'#e24b4a'},{n:'黄',c:'#ef9f27'},{n:'绿',c:'#639922'}];
+const key=(q,r)=>q+','+r;
+const inBoard=(q,r)=>Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))<=N;
+
+// ===== 预设关卡（dir: 0东 1东北 2西北 3西 4西南 5东南）=====
+// 顺序：蓝、红、黄、绿
+const LEVELS=[
+  {balls:[{q:2,r:0,dir:0},{q:-1,r:2,dir:5},{q:1,r:-2,dir:2},{q:-1,r:-2,dir:1}]},
+  {balls:[{q:0,r:-1,dir:2},{q:2,r:-3,dir:4},{q:2,r:-1,dir:0},{q:-3,r:3,dir:5}]},
+  {balls:[{q:-3,r:2,dir:4},{q:3,r:0,dir:3},{q:2,r:-2,dir:3},{q:-1,r:-1,dir:0}]},
+  {balls:[{q:2,r:0,dir:0},{q:-1,r:-1,dir:2},{q:3,r:-3,dir:0},{q:0,r:2,dir:5}]},
+  {balls:[{q:0,r:1,dir:5},{q:-1,r:-1,dir:0},{q:2,r:1,dir:2},{q:0,r:-3,dir:3}]}
+];
+LEVELS.forEach(L=>L.balls.forEach((b,i)=>{b.color=COLORS[i].n;b.speed=SPEED[b.color];}));
+
+// ===== 模拟 =====
+function simulate(level){
+  const cells=new Map();
+  for(let q=-N;q<=N;q++)for(let r=-N;r<=N;r++)if(inBoard(q,r))cells.set(key(q,r),{q,r,hits:0,hole:false});
+  const balls=level.balls.map((b,i)=>({id:i,color:b.color,speed:b.speed,q:b.q,r:b.r,dir:b.dir,alive:true,fallRound:null,fallPos:null}));
+  // 开局快照：balls 会被模拟原地修改，观察阶段必须用这份
+  const initial=balls.map(b=>({id:b.id,color:b.color,speed:b.speed,q:b.q,r:b.r,dir:b.dir,alive:true}));
+  const history=[];let round=0;
+  while(round<MAX_ROUND&&balls.some(b=>b.alive)){
+    round++;const events=[];
+    for(const b of balls){
+      if(!b.alive)continue;
+      let steps=b.speed,guard=0;
+      // 跳过的格子只是飞过，不产生撞击、不触发掉落
+      while(steps>0&&guard++<40){
+        const [dq,dr]=DIRS[b.dir];const nq=b.q+dq,nr=b.r+dr;
+        if(!inBoard(nq,nr)){
+          const res=wallNext(b.id,b.dir,exposedDirs(b.q,b.r));
+          events.push({t:'wall',ball:b.id,from:b.dir,to:res.to,path:res.path,inEdge:INBOUND_EDGE[b.dir],q:b.q,r:b.r});
+          b.dir=res.to;continue;
+        }
+        b.q=nq;b.r=nr;steps--;
+      }
+      // 本回合唯一落点才砸地格
+      const c=cells.get(key(b.q,b.r));
+      if(c.hole){b.alive=false;b.fallRound=round;b.fallPos={q:b.q,r:b.r};events.push({t:'fall',ball:b.id,q:b.q,r:b.r});continue;}
+      c.hits++;events.push({t:'hit',ball:b.id,q:b.q,r:b.r,hits:c.hits});
+      if(c.hits>=HITS){
+        c.hole=true;events.push({t:'break',q:b.q,r:b.r});
+        // 第4次只把饼干砸成洞，该球仍站在格上；下一个落上来的球才掉
+      }
+    }
+    const groups=new Map();
+    for(const b of balls){if(!b.alive)continue;const k=key(b.q,b.r);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(b);}
+    for(const g of groups.values())if(g.length>=2){
+      const ds=g.map(b=>b.dir);g.forEach((b,i)=>b.dir=ds[(i+1)%g.length]);
+      events.push({t:'collide',balls:g.map(b=>b.id),q:g[0].q,r:g[0].r});
+    }
+    history.push({round,events,balls:balls.map(b=>({id:b.id,q:b.q,r:b.r,dir:b.dir,alive:b.alive})),
+      holes:[...cells.values()].filter(c=>c.hole).map(c=>[c.q,c.r]),
+      hits:[...cells.values()].filter(c=>c.hits>0&&!c.hole).map(c=>[c.q,c.r,c.hits])});
+  }
+  const order=balls.slice().sort((a,b)=>(a.fallRound??999)-(b.fallRound??999)||a.id-b.id);
+  return {balls,initial,history,round,order};
+}
+
+// ===== 视图状态 =====
+const S={level:0,sim:null,phase:'observe',round:0,answers:[null,null,null,null],pick:null,timer:null};
+const $=id=>document.getElementById(id);
+const SZ=27;
+const px=(q,r)=>({x:SZ*Math.sqrt(3)*(q+r/2),y:SZ*1.5*r});
+const hexPts=(x,y)=>{
+  let s='';for(let i=0;i<6;i++){const a=(-90+i*60)*Math.PI/180;s+=(x+SZ*Math.cos(a)).toFixed(1)+','+(y+SZ*Math.sin(a)).toFixed(1)+' ';}
+  return s.trim();
+};
+const crackLines=(x,y,h)=>{
+  if(h<=0)return '';
+  let s='';
+  const seg=[[[-9,-4],[0,0]],[[9,-4],[0,0]],[[-9,5],[0,0]],[[9,5],[0,0]]];
+  for(let i=0;i<h;i++){const [a,b]=seg[i];s+=`<line class="crack" x1="${x+a[0]}" y1="${y+a[1]}" x2="${x+b[0]}" y2="${y+b[1]}"/>`;}
+  return s;
+};
+
+function boardState(){
+  if(S.phase==='observe'||S.phase==='answer')return {holes:[],hits:[],balls:S.sim.initial.map(b=>({id:b.id,q:b.q,r:b.r,dir:b.dir,alive:true,speed:b.speed}))};
+  if(S.round===0)return {holes:[],hits:[],balls:S.sim.initial.map(b=>({id:b.id,q:b.q,r:b.r,dir:b.dir,alive:true,speed:b.speed}))};
+  return S.sim.history[S.round-1];
+}
+
+function renderBoard(){
+  const st=boardState();
+  const holeSet=new Set(st.holes.map(([q,r])=>key(q,r)));
+  const hitMap=new Map(st.hits.map(([q,r,h])=>[key(q,r),h]));
+  let svg='';
+  for(let q=-N;q<=N;q++)for(let r=-N;r<=N;r++){
+    if(!inBoard(q,r))continue;
+    const {x,y}=px(q,r),k=key(q,r),hole=holeSet.has(k),h=hitMap.get(k)||0;
+    const pick=S.phase==='answer'?' pick':'';
+    svg+=`<polygon class="tile${hole?' hole':''}${pick}" data-q="${q}" data-r="${r}" points="${hexPts(x,y)}"/>`;
+    if(!hole)svg+=crackLines(x,y,h);
+    if(S.phase==='answer')svg+=`<text class="coord" x="${x}" y="${y+3}">${q},${r}</text>`;
+  }
+  for(const b of st.balls){
+    const {x,y}=px(b.q,b.r);
+    if(!b.alive){svg+=`<text class="mark" x="${x}" y="${y+6}">✕</text>`;continue;}
+    const col=COLORS[b.id].c;
+    const [dq,dr]=DIRS[b.dir];const tip=px(b.q+dq*0.62,b.r+dr*0.62);
+    svg+=`<line class="arrow" stroke="${col}" x1="${x}" y1="${y}" x2="${tip.x}" y2="${tip.y}"/>`;
+    svg+=`<circle class="ball" cx="${x}" cy="${y}" r="11" fill="${col}"/>`;
+    svg+=`<text class="blabel" x="${x}" y="${y+4}">${COLORS[b.id].n}</text>`;
+    if(S.phase==='observe'||S.phase==='answer')svg+=`<text class="spd" x="${x}" y="${y+23}">${b.speed}格</text>`;
+  }
+  if(S.phase==='answer'){
+    S.answers.forEach((a,i)=>{if(a&&a.pos){const {x,y}=px(a.pos[0],a.pos[1]);svg+=`<circle cx="${x}" cy="${y}" r="15" fill="none" stroke="${COLORS[i].c}" stroke-width="2" stroke-dasharray="3 2"/>`;}});
+  }
+  $('board').innerHTML=svg;
+}
+
+function renderForm(){
+  let h='';
+  for(let i=0;i<4;i++){
+    const a=S.answers[i];
+    h+=`<div class="row"><span class="nm"><span class="tag" style="background:${COLORS[i].c}">${COLORS[i].n}</span></span>`;
+    h+=`<select data-rank="${i}" ${S.phase==='answer'?'':'disabled'}>`;
+    for(let k=1;k<=4;k++)h+=`<option value="${k}" ${a&&a.rank===k?'selected':''}>第${k}掉</option>`;
+    h+=`</select>`;
+    const label=a&&a.pos?`(${a.pos[0]},${a.pos[1]})`:'未选';
+    h+=`<button class="posbtn" data-pick="${i}" ${S.phase==='answer'?'':'disabled'}>${S.pick===i?'点击棋盘…':label}</button></div>`;
+  }
+  $('answerForm').innerHTML=h;
+  $('answerForm').querySelectorAll('select[data-rank]').forEach(el=>el.onchange=e=>{
+    const i=+e.target.dataset.rank;if(!S.answers[i])S.answers[i]={rank:0,pos:null};S.answers[i].rank=+e.target.value;
+  });
+  $('answerForm').querySelectorAll('button[data-pick]').forEach(el=>el.onclick=e=>{
+    S.pick=+e.target.dataset.pick;renderForm();
+  });
+}
+
+function renderLog(){
+  if(S.phase==='observe'||S.phase==='answer'||S.round===0){$('log').innerHTML='<div>尚未开始推演。</div>';return;}
+  const ev=S.sim.history[S.round-1].events;
+  const txt=ev.map(e=>{
+    if(e.t==='wall')return `R${S.round} ${COLORS[e.ball].n}从${e.inEdge}飞来 → ${DNAME[e.to]}（${e.path}）`;
+    if(e.t==='hit')return `R${S.round} ${COLORS[e.ball].n}踩(${e.q},${e.r}) 裂痕${e.hits}`;
+    if(e.t==='break')return `R${S.round} (${e.q},${e.r}) 碎裂成洞`;
+    if(e.t==='fall')return `R${S.round} ${COLORS[e.ball].n}落入(${e.q},${e.r}) 出局`;
+    if(e.t==='collide')return `R${S.round} ${e.balls.map(i=>COLORS[i].n).join('+')}同格相撞 → 交换方向`;
+  });
+  $('log').innerHTML=txt.map(t=>'<div>'+t+'</div>').join('');
+  $('log').scrollTop=$('log').scrollHeight;
+}
+
+function render(){
+  renderBoard();renderForm();renderLog();
+  $('phase').textContent='阶段：'+({observe:'观察',answer:'作答',replay:'回放',done:'结果'}[S.phase]);
+  $('roundInfo').textContent=S.phase==='replay'||S.phase==='done'?`回合 ${S.round} / ${S.sim.round}`:`共 ${S.sim.round} 回合`;
+  $('answerBtn').disabled=S.phase!=='observe';
+  $('replayBtn').disabled=!(S.phase==='observe'||S.phase==='answer');
+  $('nextBtn').disabled=S.phase!=='replay'||S.round>=S.sim.round;
+  $('playBtn').disabled=S.phase!=='replay'||S.round>=S.sim.round;
+  $('submitBtn').disabled=S.phase!=='answer'||S.answers.some(a=>!a||!a.rank||!a.pos);
+  $('wallNote').textContent='顶点顺时针 ABCDEF（A 在下方）。六条路径已全部映射到方向：\n三墙：粉=从BC→从AB；黄=从AF→从AB；蓝=蓝红从AB→从AF；橙=绿黄从AB→从BC。\n两墙：紫=从BC→从AB；绿=从AB→从BC；从AF/CD飞来不撞。\n其余边界形态（单边/四边）图中未定义，暂按默认转 60°处理。';
+}
+
+function setLevel(i){
+  if(S.timer){clearInterval(S.timer);S.timer=null;}
+  S.level=i;S.sim=simulate(LEVELS[i]);S.phase='observe';S.round=0;
+  S.answers=[null,null,null,null];S.pick=null;
+  $('resultCard').style.display='none';
+  render();
+}
+
+function submit(){
+  S.phase='done';S.round=S.sim.round;
+  const rank={};S.sim.order.forEach((b,i)=>rank[b.id]=i+1);
+  let html='<table><tr><th>球</th><th>真实掉落</th><th>真实位置</th><th>你的顺序</th><th>你的位置</th><th>判定</th></tr>';
+  let okOrder=0,okPos=0;
+  S.sim.balls.forEach(b=>{
+    const a=S.answers[b.id];
+    const oo=a.rank===rank[b.id],op=a.pos&&a.pos[0]===b.fallPos.q&&a.pos[1]===b.fallPos.r;
+    if(oo)okOrder++;if(op)okPos++;
+    html+=`<tr><td><span class="tag" style="background:${COLORS[b.id].c}">${COLORS[b.id].n}</span></td>`;
+    html+=`<td>第${rank[b.id]}掉 / R${b.fallRound}</td><td>(${b.fallPos.q},${b.fallPos.r})</td>`;
+    html+=`<td>第${a.rank}掉 <span class="${oo?'ok':'bad'}">${oo?'✓':'✗'}</span></td>`;
+    html+=`<td>(${a.pos[0]},${a.pos[1]}) <span class="${op?'ok':'bad'}">${op?'✓':'✗'}</span></td>`;
+    html+=`<td class="${oo&&op?'ok':'bad'}">${oo&&op?'全对':'待练'}</td></tr>`;
+  });
+  html+=`</table><div style="margin-top:10px">顺序 ${okOrder}/4 · 位置 ${okPos}/4 · 合计 ${okOrder+okPos}/8</div>`;
+  $('result').innerHTML=html;$('resultCard').style.display='block';render();
+}
+
+// ===== 初始化 =====
+const sel=$('levelSel');
+LEVELS.forEach((_,i)=>{const o=document.createElement('option');o.value=i;o.textContent='关卡 '+(i+1);sel.appendChild(o);});
+sel.onchange=e=>setLevel(+e.target.value);
+$('resetBtn').onclick=()=>setLevel(S.level);
+$('answerBtn').onclick=()=>{S.phase='answer';render();};
+$('nextBtn').onclick=()=>{if(S.round<S.sim.round){S.round++;render();}};
+$('replayBtn').onclick=()=>{if(S.timer){clearInterval(S.timer);S.timer=null;}S.phase='replay';S.round=0;render();};
+$('playBtn').onclick=()=>{
+  if(S.timer){clearInterval(S.timer);S.timer=null;$('playBtn').textContent='自动播放';return;}
+  $('playBtn').textContent='暂停';
+  S.timer=setInterval(()=>{if(S.round>=S.sim.round){clearInterval(S.timer);S.timer=null;$('playBtn').textContent='自动播放';render();return;}S.round++;render();},750);
+};
+$('submitBtn').onclick=submit;
+$('board').addEventListener('click',e=>{
+  const t=e.target.closest('[data-q]');
+  if(!t||S.phase!=='answer'||S.pick===null)return;
+  S.answers[S.pick]=S.answers[S.pick]||{rank:0,pos:null};
+  S.answers[S.pick].pos=[+t.dataset.q,+t.dataset.r];
+  S.pick=null;render();
+});
+$('legend').textContent='格子裂痕：1–3 道裂纹，4 道后碎裂成洞。箭头表示球方向与色；作答模式下格子显示 (q,r) 坐标。';
+setLevel(0);
+</script>
+</body>
+</html>
